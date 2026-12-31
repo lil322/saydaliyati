@@ -67,6 +67,9 @@ body.in .hero{aspect-ratio:auto;height:240px;object-fit:contain;padding-bottom:2
 <p id="phstate"></p>
 <input id="phname" placeholder="اسم الصيدلية" required maxlength="80">
 <input id="phtel" type="tel" placeholder="هاتف الصيدلية" pattern="0[0-9]{8,9}" required dir="ltr">
+<input id="license" placeholder="رقم اعتماد الصيدلية" required minlength="3" maxlength="50">
+<p>حقوق الاشتراك: <b>200 دج شهريًا</b>. ادفع إلى:<br><b id="payinfo"></b></p>
+<label>صورة وصل الدفع (أقل من 5 ميغا)<input type="file" id="receipt" accept="image/jpeg,image/png,application/pdf"></label>
 <button type="button" id="gps">تحديد موقع الصيدلية (كن داخلها)</button>
 <label id="openrow"><input type="checkbox" id="open" style="width:auto"> الصيدلية مفتوحة الآن</label>
 <button>حفظ</button>
@@ -132,14 +135,39 @@ function load(){
 }
 $('reload').onclick=load;
 if(linkError)$('msg').textContent='الرابط منتهي أو استُعمل من قبل. اطلب رسالة جديدة من «نسيت كلمة المرور».';
-let mine=null,place=null;
+let mine=null,place=null,doc=null;
+async function loadDocs(){
+  const [d,s]=await Promise.all([
+    db.from('pharmacy_docs').select('license,receipt').maybeSingle(),
+    db.from('settings').select('pay_info').eq('id',1).maybeSingle()]);
+  doc=d.data;$('license').value=doc?doc.license:'';
+  $('payinfo').textContent=s.data?s.data.pay_info:'';
+}
+async function saveDocs(){
+  const f=$('receipt').files[0];
+  let receipt=doc&&doc.receipt;
+  if(f){
+    if(f.size>5242880)return 'حجم الوصل أكبر من 5 ميغا.';
+    const {data:{session}}=await db.auth.getSession();
+    const path=session.user.id+'/'+Date.now()+'.'+(f.type==='application/pdf'?'pdf':f.type==='image/png'?'png':'jpg');
+    const up=await db.storage.from('receipts').upload(path,f);
+    if(up.error)return 'تعذر رفع الوصل: '+up.error.message;
+    receipt=path;
+  }
+  if(!receipt)return 'أرفق صورة وصل الدفع.';
+  const {error}=await db.from('pharmacy_docs').upsert({license:$('license').value.trim(),receipt});
+  if(error)return 'تعذر الحفظ: '+error.message;
+  doc={license:$('license').value.trim(),receipt};$('receipt').value='';
+}
 async function loadMine(){
+  await loadDocs();
   const {data:{session}}=await db.auth.getSession();
-  const {data,error}=await db.from('pharmacies').select('id,name,phone,lat,lng,is_open,approved').eq('owner',session.user.id).maybeSingle();
+  const {data,error}=await db.from('pharmacies').select('id,name,phone,lat,lng,is_open,approved,paid_until').eq('owner',session.user.id).maybeSingle();
   if(error){$('phmsg').textContent='تعذر التحميل: '+error.message;return}
   mine=data;place=data?{lat:data.lat,lng:data.lng}:null;
   $('phname').value=data?data.name:'';$('phtel').value=data?data.phone||'':'';$('open').checked=!!data&&data.is_open;
-  $('phstate').textContent=!data?'سجّل صيدليتك. ستظهر للناس بعد الموافقة.':data.approved?'صيدليتك معتمدة.':'طلبك في انتظار الموافقة.';
+  const today=new Date().toISOString().slice(0,10);
+  $('phstate').textContent=!data?'سجّل صيدليتك. ستظهر للناس بعد الموافقة.':!data.approved?'طلبك في انتظار الموافقة.':data.paid_until&&data.paid_until>=today?'اشتراكك صالح إلى '+data.paid_until+'. للتجديد ارفع وصلًا جديدًا ثم اضغط حفظ.':'انتهى اشتراكك. ادفع 200 دج وارفع الوصل الجديد ثم اضغط حفظ.';
 }
 $('phbtn').onclick=()=>{$('ph').hidden=!$('ph').hidden;$('phmsg').textContent='';if(!$('ph').hidden)loadMine()};
 $('gps').onclick=()=>{
@@ -153,6 +181,9 @@ $('ph').onsubmit=async e=>{
   e.preventDefault();
   if(!place){$('phmsg').textContent='حدد موقع الصيدلية أولًا.';return}
   const row={name:$('phname').value.trim(),phone:$('phtel').value.trim(),is_open:$('open').checked,...place};
+  $('phmsg').textContent='لحظة من فضلك...';
+  const problem=await saveDocs();
+  if(problem){$('phmsg').textContent=problem;return}
   const {error}=mine?await db.from('pharmacies').update(row).eq('id',mine.id):await db.from('pharmacies').insert(row);
   if(!error)await loadMine();
   $('phmsg').textContent=error?'تعذر الحفظ: '+error.message:'تم الحفظ.';
