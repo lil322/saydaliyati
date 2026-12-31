@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#064a35">
+<link rel="apple-touch-icon" href="icon-192.png">
 <title>صيدليتي</title>
 <style>
 *{box-sizing:border-box}
@@ -20,7 +23,7 @@ button:disabled{opacity:.6}
 .link{background:none;box-shadow:none;color:#06703f}
 #msg{text-align:center;min-height:1.5em}
 [hidden]{display:none}
-body.in .hero{aspect-ratio:auto;height:170px;object-position:center 82%}
+body.in .hero{aspect-ratio:auto;height:240px;object-fit:contain;padding-bottom:22px}
 .card{background:#fff;border:1.5px solid #cfdccf;border-radius:16px;padding:14px;margin-bottom:12px}
 .card h2{margin:0 0 4px;font-size:1.05rem;color:#06703f}
 .card p{margin:0 0 10px;color:#557067}
@@ -101,6 +104,7 @@ function load(){
   },()=>{$('state').textContent='اسمح للتطبيق بالوصول إلى موقعك ثم اضغط تحديث.'},{enableHighAccuracy:true,timeout:15000});
 }
 $('reload').onclick=load;
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 let inside=false;
 db.auth.onAuthStateChange((_,s)=>{
   $('form').hidden=!!s;$('home').hidden=!s;$('msg').textContent='';
