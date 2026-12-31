@@ -48,6 +48,16 @@ body.in .hero{aspect-ratio:auto;height:240px;object-fit:contain;padding-bottom:2
 <button id="reload">تحديث الصيدليات القريبة</button>
 <p id="state" role="status"></p>
 <div id="list"></div>
+<button type="button" id="phbtn" class="link">أنا صيدلي</button>
+<form id="ph" hidden>
+<p id="phstate"></p>
+<input id="phname" placeholder="اسم الصيدلية" required maxlength="80">
+<input id="phtel" type="tel" placeholder="هاتف الصيدلية" pattern="0[0-9]{8,9}" required dir="ltr">
+<button type="button" id="gps">تحديد موقع الصيدلية (كن داخلها)</button>
+<label id="openrow"><input type="checkbox" id="open" style="width:auto"> الصيدلية مفتوحة الآن</label>
+<button>حفظ</button>
+<p id="phmsg" role="status"></p>
+</form>
 <button id="out" class="link">تسجيل الخروج</button>
 </section>
 <p id="msg" role="status"></p>
@@ -104,6 +114,31 @@ function load(){
   },()=>{$('state').textContent='اسمح للتطبيق بالوصول إلى موقعك ثم اضغط تحديث.'},{enableHighAccuracy:true,timeout:15000});
 }
 $('reload').onclick=load;
+let mine=null,place=null;
+async function loadMine(){
+  const {data:{session}}=await db.auth.getSession();
+  const {data,error}=await db.from('pharmacies').select('id,name,phone,lat,lng,is_open,approved').eq('owner',session.user.id).maybeSingle();
+  if(error){$('phmsg').textContent='تعذر التحميل: '+error.message;return}
+  mine=data;place=data?{lat:data.lat,lng:data.lng}:null;
+  $('phname').value=data?data.name:'';$('phtel').value=data?data.phone||'':'';$('open').checked=!!data&&data.is_open;
+  $('phstate').textContent=!data?'سجّل صيدليتك. ستظهر للناس بعد الموافقة.':data.approved?'صيدليتك معتمدة.':'طلبك في انتظار الموافقة.';
+}
+$('phbtn').onclick=()=>{$('ph').hidden=!$('ph').hidden;$('phmsg').textContent='';if(!$('ph').hidden)loadMine()};
+$('gps').onclick=()=>{
+  $('phmsg').textContent='نحدد الموقع...';
+  navigator.geolocation.getCurrentPosition(p=>{
+    place={lat:p.coords.latitude,lng:p.coords.longitude};
+    $('phmsg').textContent='تم تحديد الموقع. اضغط حفظ.';
+  },()=>{$('phmsg').textContent='لم نتمكن من تحديد الموقع.'},{enableHighAccuracy:true,timeout:15000});
+};
+$('ph').onsubmit=async e=>{
+  e.preventDefault();
+  if(!place){$('phmsg').textContent='حدد موقع الصيدلية أولًا.';return}
+  const row={name:$('phname').value.trim(),phone:$('phtel').value.trim(),is_open:$('open').checked,...place};
+  const {error}=mine?await db.from('pharmacies').update(row).eq('id',mine.id):await db.from('pharmacies').insert(row);
+  if(!error)await loadMine();
+  $('phmsg').textContent=error?'تعذر الحفظ: '+error.message:'تم الحفظ.';
+};
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 let inside=false;
 db.auth.onAuthStateChange((_,s)=>{
@@ -111,6 +146,7 @@ db.auth.onAuthStateChange((_,s)=>{
   document.body.classList.toggle('in',!!s);
   if(s&&!inside)setTimeout(load,0);
   inside=!!s;
+  if(!s){$('ph').hidden=true;mine=place=null}
 });
 </script>
 </body>
