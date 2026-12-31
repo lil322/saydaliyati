@@ -22,7 +22,7 @@ button{background:linear-gradient(135deg,#06703f,#0a7f78);color:#fff;border:0;fo
 button:disabled{opacity:.6}
 .link{background:none;box-shadow:none;color:#06703f}
 #msg{text-align:center;min-height:1.5em}
-[hidden]{display:none}
+[hidden]{display:none!important}
 body.in .hero{aspect-ratio:auto;height:240px;object-fit:contain;padding-bottom:22px}
 .card{background:#fff;border:1.5px solid #cfdccf;border-radius:16px;padding:14px;margin-bottom:12px}
 .card h2{margin:0 0 4px;font-size:1.05rem;color:#06703f}
@@ -80,6 +80,8 @@ body.in .hero{aspect-ratio:auto;height:240px;object-fit:contain;padding-bottom:2
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 let rec=location.hash.includes('type=recovery');
+const linkError=location.hash.includes('error=');
+addEventListener('hashchange',()=>{if(/type=recovery|error=/.test(location.hash))location.reload()});
 const db=supabase.createClient('https://glleiunvttbjwgimdnvw.supabase.co','sb_publishable_Fv1otcW-1yoWgtXUYFtKPg_V4W8CIMA');
 const $=id=>document.getElementById(id);
 let signup=true;
@@ -129,6 +131,7 @@ function load(){
   },()=>{$('state').textContent='اسمح للتطبيق بالوصول إلى موقعك ثم اضغط تحديث.'},{enableHighAccuracy:true,timeout:15000});
 }
 $('reload').onclick=load;
+if(linkError)$('msg').textContent='الرابط منتهي أو استُعمل من قبل. اطلب رسالة جديدة من «نسيت كلمة المرور».';
 let mine=null,place=null;
 async function loadMine(){
   const {data:{session}}=await db.auth.getSession();
