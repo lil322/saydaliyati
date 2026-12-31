@@ -29,6 +29,10 @@ body.in .hero{aspect-ratio:auto;height:240px;object-fit:contain;padding-bottom:2
 .card p{margin:0 0 10px;color:#557067}
 .card div{display:flex;gap:10px}
 .card a{flex:1;text-align:center;padding:10px;border-radius:12px;background:#06703f;color:#fff;text-decoration:none}
+.pw{position:relative}
+.pw input{padding-right:54px}
+.pw .eye{position:absolute;right:4px;top:4px;bottom:4px;width:46px;padding:0;background:none;box-shadow:none;color:#10382c}
+.pw .eye.on{background:#e3efe6}
 </style>
 </head>
 <body>
@@ -37,12 +41,22 @@ body.in .hero{aspect-ratio:auto;height:240px;object-fit:contain;padding-bottom:2
 <div class="panel">
 <h1>مرحبًا بك</h1>
 <p class="sub">صيدليتك القريبة على بعد لمسة</p>
-<form id="form">
+<div id="choose" style="display:grid;gap:12px">
+<button type="button" id="asclient">أنا زبون</button>
+<button type="button" id="aspharm">أنا صيدلي</button>
+</div>
+<form id="form" hidden>
+<button type="button" class="link" id="back">تغيير نوع الحساب</button>
 <input id="email" type="email" placeholder="البريد الإلكتروني" autocomplete="email" required dir="ltr">
-<input id="pass" type="password" placeholder="كلمة المرور (8 أحرف على الأقل)" minlength="8" required dir="ltr">
+<div class="pw"><input id="pass" type="password" placeholder="كلمة المرور (8 أحرف على الأقل)" minlength="8" required dir="ltr"><button type="button" class="eye" data-for="pass" aria-label="إظهار كلمة المرور">👁</button></div>
 <input id="phone" type="tel" placeholder="رقم الهاتف: 0661234567" pattern="0[567][0-9]{8}" required dir="ltr">
 <button id="go">إنشاء حساب</button>
+<button type="button" class="link" id="forgot">نسيت كلمة المرور؟</button>
 <button type="button" class="link" id="swap">لدي حساب، تسجيل الدخول</button>
+</form>
+<form id="reset" hidden>
+<div class="pw"><input id="newpass" type="password" placeholder="كلمة المرور الجديدة (8 أحرف على الأقل)" minlength="8" required dir="ltr"><button type="button" class="eye" data-for="newpass" aria-label="إظهار كلمة المرور">👁</button></div>
+<button>حفظ كلمة المرور</button>
 </form>
 <section id="home" hidden>
 <button id="reload">تحديث الصيدليات القريبة</button>
@@ -65,6 +79,7 @@ body.in .hero{aspect-ratio:auto;height:240px;object-fit:contain;padding-bottom:2
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
+let rec=location.hash.includes('type=recovery');
 const db=supabase.createClient('https://glleiunvttbjwgimdnvw.supabase.co','sb_publishable_Fv1otcW-1yoWgtXUYFtKPg_V4W8CIMA');
 const $=id=>document.getElementById(id);
 let signup=true;
@@ -80,7 +95,7 @@ $('form').onsubmit=async e=>{
   $('go').disabled=true;$('msg').textContent='لحظة من فضلك...';
   const email=$('email').value.trim(),password=$('pass').value;
   const {data,error}=signup
-    ?await db.auth.signUp({email,password,options:{data:{phone:$('phone').value.trim()}}})
+    ?await db.auth.signUp({email,password,options:{data:{phone:$('phone').value.trim(),role}}})
     :await db.auth.signInWithPassword({email,password});
   $('go').disabled=false;
   $('msg').textContent=error?'تعذر ذلك: '+error.message:(data.session?'':'افتح بريدك لتأكيد الحساب.');
@@ -141,12 +156,53 @@ $('ph').onsubmit=async e=>{
 };
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 let inside=false;
-db.auth.onAuthStateChange((_,s)=>{
-  $('form').hidden=!!s;$('home').hidden=!s;$('msg').textContent='';
+let role='';
+try{role=localStorage.getItem('role')||''}catch(e){}
+function pick(r){
+  role=r;
+  try{localStorage.setItem('role',r)}catch(e){}
+  $('choose').hidden=!!r;$('form').hidden=!r;$('msg').textContent='';
+}
+$('asclient').onclick=()=>pick('client');
+$('aspharm').onclick=()=>pick('pharmacist');
+$('back').onclick=()=>pick('');
+document.querySelectorAll('.eye').forEach(b=>b.onclick=()=>{
+  const i=$(b.dataset.for),show=i.type==='password';
+  i.type=show?'text':'password';b.classList.toggle('on',show);
+});
+$('forgot').onclick=async()=>{
+  const email=$('email').value.trim();
+  if(!email){$('msg').textContent='اكتب بريدك أولًا ثم اضغط «نسيت كلمة المرور».';return}
+  $('msg').textContent='لحظة من فضلك...';
+  const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:'https://lil322.github.io/saydaliyati/'});
+  $('msg').textContent=error?'تعذر الإرسال: '+error.message:'إذا كان البريد مسجلًا فستصلك رسالة. افحص Spam أيضًا.';
+};
+$('reset').onsubmit=async e=>{
+  e.preventDefault();
+  const {error}=await db.auth.updateUser({password:$('newpass').value});
+  if(error){$('msg').textContent='تعذر الحفظ: '+error.message;return}
+  rec=false;e.target.reset();
+  await db.auth.signOut();
+  $('msg').textContent='تم تغيير كلمة المرور. سجّل الدخول بها.';
+};
+db.auth.onAuthStateChange((ev,s)=>{
+  if(ev==='PASSWORD_RECOVERY')rec=true;
+  $('reset').hidden=!(rec&&s);
+  if(rec&&s){$('choose').hidden=$('form').hidden=$('home').hidden=true;return}
+  $('home').hidden=!s;
   document.body.classList.toggle('in',!!s);
-  if(s&&!inside)setTimeout(load,0);
+  if(s){
+    $('choose').hidden=$('form').hidden=true;$('msg').textContent='';
+    const ph=(s.user.user_metadata.role||role)==='pharmacist';
+    $('phbtn').hidden=true;
+    $('reload').hidden=$('state').hidden=$('list').hidden=ph;
+    $('ph').hidden=!ph;
+    if(!inside)setTimeout(ph?loadMine:load,0);
+  }else{
+    mine=place=null;$('ph').hidden=true;
+    $('choose').hidden=!!role;$('form').hidden=!role;
+  }
   inside=!!s;
-  if(!s){$('ph').hidden=true;mine=place=null}
 });
 </script>
 </body>
