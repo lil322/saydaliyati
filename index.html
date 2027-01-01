@@ -59,6 +59,7 @@ body.in .hero{aspect-ratio:auto;height:240px;object-fit:contain;padding-bottom:2
 <button>حفظ كلمة المرور</button>
 </form>
 <section id="home" hidden>
+<div id="duty"></div>
 <button id="reload">تحديث الصيدليات القريبة</button>
 <p id="state" role="status"></p>
 <div id="list"></div>
@@ -111,7 +112,30 @@ function km(a,b,c,d){
   return 12742*Math.asin(Math.sqrt(x*x+Math.cos(a*r)*Math.cos(c*r)*y*y));
 }
 function add(parent,tag,text){const n=document.createElement(tag);if(text)n.textContent=text;parent.append(n);return n}
+async function loadDuty(){
+  const box=$('duty');box.textContent='';
+  const now=new Date(Date.now()+3600000);
+  const m=now.getUTCHours()*60+now.getUTCMinutes();
+  const today=now.toISOString().slice(0,10);
+  const yesterday=new Date(now-86400000).toISOString().slice(0,10);
+  const dayOpen=now.getUTCDay()===5?(m>=480&&m<750)||(m>=870&&m<1380):m>=1140&&m<1380;
+  const {data,error}=await db.from('duty').select('*').in('day',[yesterday,today]).order('id');
+  box.textContent='';
+  if(error){add(box,'p','تعذر تحميل المناوبة: '+error.message);return}
+  const list=data.filter(d=>d.night?(d.day===today&&m>=1140)||(d.day===yesterday&&m<480):d.day===today&&dayOpen);
+  add(box,'h1','المناوبة الآن (باتنة)');
+  if(!list.length)add(box,'p','لا توجد مناوبة مسجلة لهذا الوقت.');
+  for(const d of list){
+    const card=add(box,'article');card.className='card';
+    add(card,'h2',d.name+(d.night?' (ليلية)':''));add(card,'p',d.sector+': '+d.address);
+    const row=add(card,'div');
+    const go=add(row,'a','الاتجاهات');go.target='_blank';go.rel='noopener';
+    go.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent('صيدلية '+d.name+' '+d.address+' باتنة');
+    if(d.phone)add(row,'a','اتصال '+d.phone).href='tel:'+d.phone;
+  }
+}
 function load(){
+  loadDuty();
   $('list').textContent='';
   $('state').textContent='نحدد موقعك...';
   if(!navigator.geolocation){$('state').textContent='متصفحك لا يدعم تحديد الموقع.';return}
@@ -229,7 +253,7 @@ db.auth.onAuthStateChange((ev,s)=>{
     $('choose').hidden=$('form').hidden=true;$('msg').textContent='';
     const ph=(s.user.user_metadata.role||role)==='pharmacist';
     $('phbtn').hidden=true;
-    $('reload').hidden=$('state').hidden=$('list').hidden=ph;
+    $('duty').hidden=$('reload').hidden=$('state').hidden=$('list').hidden=ph;
     $('ph').hidden=!ph;
     if(!inside)setTimeout(ph?loadMine:load,0);
   }else{
