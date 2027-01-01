@@ -33,6 +33,9 @@ body.in .hero{aspect-ratio:auto;height:240px;object-fit:contain;padding-bottom:2
 .pw input{padding-right:54px}
 .pw .eye{position:absolute;right:4px;top:4px;bottom:4px;width:46px;padding:0;background:none;box-shadow:none;color:#10382c}
 .pw .eye.on{background:#e3efe6}
+textarea{font:inherit;width:100%;padding:12px;border-radius:14px;border:1.5px solid #cfdccf}
+.card{cursor:pointer}
+#profile>a{display:block;text-align:center;padding:12px;border-radius:14px;border:1.5px solid #06703f;color:#06703f;text-decoration:none}
 </style>
 </head>
 <body>
@@ -59,7 +62,19 @@ body.in .hero{aspect-ratio:auto;height:240px;object-fit:contain;padding-bottom:2
 <button>حفظ كلمة المرور</button>
 </form>
 <section id="home" hidden>
+<label id="daybox">اختر يوم المناوبة<input type="date" id="day" min="2027-01-01" max="2027-01-31"></label>
 <div id="duty"></div>
+<form id="profile" hidden>
+<button type="button" class="link" id="close">رجوع</button>
+<h1 id="pname"></h1><p id="pinfo"></p>
+<a id="pmap" target="_blank" rel="noopener">الاتجاهات</a><a id="pcall">اتصال</a>
+<div id="order" style="display:grid;gap:10px">
+<textarea id="meds" rows="4" maxlength="600" placeholder="الأدوية المطلوبة، دواء في كل سطر"></textarea>
+<input id="addr" maxlength="200" placeholder="عنوان التوصيل (اتركه فارغًا إن كنت ستأتي)">
+<button>إرسال الطلب</button>
+</div>
+<p id="pmsg" role="status"></p>
+</form>
 <button id="reload">تحديث الصيدليات القريبة</button>
 <p id="state" role="status"></p>
 <div id="list"></div>
@@ -75,6 +90,7 @@ body.in .hero{aspect-ratio:auto;height:240px;object-fit:contain;padding-bottom:2
 <label id="openrow"><input type="checkbox" id="open" style="width:auto"> الصيدلية مفتوحة الآن</label>
 <button>حفظ</button>
 <p id="phmsg" role="status"></p>
+<h1>الطلبات الواردة</h1><button type="button" id="refresh">تحديث الطلبات</button><div id="inbox"></div>
 </form>
 <button id="out" class="link">تسجيل الخروج</button>
 </section>
@@ -112,29 +128,72 @@ function km(a,b,c,d){
   return 12742*Math.asin(Math.sqrt(x*x+Math.cos(a*r)*Math.cos(c*r)*y*y));
 }
 function add(parent,tag,text){const n=document.createElement(tag);if(text)n.textContent=text;parent.append(n);return n}
+let current=null;
+const VIEW=['daybox','duty','reload','state','list'];
+function view(open){VIEW.forEach(i=>$(i).hidden=open);$('profile').hidden=!open}
+function profile(o){
+  current=o.pid;view(true);
+  $('pname').textContent=o.name;$('pinfo').textContent=o.info;$('pmap').href=o.map;
+  $('pcall').hidden=!o.phone;$('pcall').href='tel:'+o.phone;
+  $('order').hidden=!o.pid;$('meds').value=$('addr').value='';
+  $('pmsg').textContent=o.pid?'':'هذه الصيدلية غير مسجلة في التطبيق بعد. يمكنك الاتصال بها.';
+  scrollTo(0,0);
+}
+function item(box,title,lines,o){
+  const card=add(box,'article');card.className='card';card.tabIndex=0;
+  add(card,'h2',title);lines.forEach(t=>add(card,'p',t));
+  card.onclick=()=>profile(o);card.onkeydown=e=>{if(e.key==='Enter')profile(o)};
+}
+$('close').onclick=()=>view(false);
+$('profile').onsubmit=async e=>{
+  e.preventDefault();
+  const meds=$('meds').value.trim(),addr=$('addr').value.trim();
+  if(!meds){$('pmsg').textContent='اكتب الأدوية المطلوبة.';return}
+  const {data:{session}}=await db.auth.getSession();
+  const body='الأدوية:\n'+meds+'\n'+(addr?'توصيل إلى: '+addr:'أستلمها بنفسي')+'\nالهاتف: '+(session.user.user_metadata.phone||'');
+  const {error}=await db.from('messages').insert({pharmacy_id:current,body});
+  $('pmsg').textContent=error?'تعذر الإرسال: '+error.message:'وصل طلبك إلى الصيدلي. انتظر اتصاله للتأكيد.';
+  if(!error)$('meds').value='';
+};
+async function loadInbox(){
+  const box=$('inbox');box.textContent='';
+  if(!mine)return;
+  const {data,error}=await db.from('messages').select('body,created_at').eq('pharmacy_id',mine.id).eq('from_pharmacy',false).order('created_at',{ascending:false}).limit(30);
+  box.textContent='';
+  if(error){add(box,'p',error.message);return}
+  if(!data.length)add(box,'p','لا توجد طلبات.');
+  for(const m of data){
+    const c=add(box,'article');c.className='card';
+    add(c,'p',new Date(m.created_at).toLocaleString('ar-DZ'));
+    add(c,'p',m.body).style.whiteSpace='pre-line';
+  }
+}
+$('refresh').onclick=loadInbox;
 async function loadDuty(){
-  const box=$('duty');box.textContent='';
+  const box=$('duty');
   const now=new Date(Date.now()+3600000);
   const m=now.getUTCHours()*60+now.getUTCMinutes();
   const today=now.toISOString().slice(0,10);
+  if(!$('day').value)$('day').value=today;
+  const day=$('day').value,isToday=day===today;
   const yesterday=new Date(now-86400000).toISOString().slice(0,10);
   const dayOpen=now.getUTCDay()===5?(m>=480&&m<750)||(m>=870&&m<1380):m>=1140&&m<1380;
-  const {data,error}=await db.from('duty').select('*').in('day',[yesterday,today]).order('id');
+  const {data,error}=await db.from('duty').select('*').in('day',isToday?[yesterday,day]:[day]).order('id');
   box.textContent='';
   if(error){add(box,'p','تعذر تحميل المناوبة: '+error.message);return}
-  data.forEach(d=>d.open=d.night?(d.day===today&&m>=1140)||(d.day===yesterday&&m<480):d.day===today&&dayOpen);
-  const list=data.filter(d=>d.day===today||d.open).sort((a,b)=>b.open-a.open);
-  add(box,'h1','مناوبة اليوم (باتنة)');
-  if(!list.length)add(box,'p','لا توجد مناوبة مسجلة لهذا اليوم.');
+  data.forEach(d=>d.open=isToday&&(d.night?(d.day===today&&m>=1140)||(d.day===yesterday&&m<480):d.day===today&&dayOpen));
+  const list=data.filter(d=>d.day===day||d.open).sort((a,b)=>b.open-a.open);
+  add(box,'h1','المناوبة (باتنة)');
+  if(!list.length)add(box,'p','لم تُدخل مناوبة هذا اليوم بعد.');
   for(const d of list){
-    const card=add(box,'article');card.className='card';
-    add(card,'h2',(d.open?'🟢 ':'🔴 ')+d.name+(d.night?' (ليلية)':''));add(card,'p',d.open?'مفتوحة الآن':'مغلقة الآن');add(card,'p',d.sector+': '+d.address);
-    const row=add(card,'div');
-    const go=add(row,'a','الاتجاهات');go.target='_blank';go.rel='noopener';
-    go.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent('صيدلية '+d.name+' '+d.address+' باتنة');
-    if(d.phone)add(row,'a','اتصال '+d.phone).href='tel:'+d.phone;
+    const friday=new Date(d.day).getUTCDay()===5;
+    const hours=d.night?'من 19:00 إلى 08:00 صباح الغد':friday?'08:00–12:30 و14:30–23:00':'19:00–23:00';
+    item(box,(isToday?(d.open?'🟢 ':'🔴 '):'')+d.name,[d.sector+': '+d.address,hours],
+      {name:d.name,info:d.address+' | وقت المناوبة: '+hours,phone:d.phone,pid:d.pharmacy_id,
+       map:'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent('صيدلية '+d.name+' '+d.address+' باتنة')});
   }
 }
+$('day').onchange=loadDuty;
 function load(){
   loadDuty();
   $('list').textContent='';
@@ -142,19 +201,16 @@ function load(){
   if(!navigator.geolocation){$('state').textContent='متصفحك لا يدعم تحديد الموقع.';return}
   navigator.geolocation.getCurrentPosition(async pos=>{
     const {latitude:la,longitude:lo}=pos.coords;
-    const {data,error}=await db.from('pharmacies').select('name,phone,lat,lng,is_open').eq('approved',true);
+    const {data,error}=await db.from('pharmacies').select('id,name,phone,lat,lng,is_open').eq('approved',true);
     if(error){$('state').textContent='تعذر تحميل الصيدليات: '+error.message;return}
     $('list').textContent='';
     data.forEach(p=>p.d=km(la,lo,p.lat,p.lng));
     data.sort((a,b)=>a.d-b.d);
     $('state').textContent=data.length?'الأقرب إليك أولًا':'لا توجد صيدلية مسجلة حاليًا.';
     for(const p of data){
-      const card=add($('list'),'article');card.className='card';
-      add(card,'h2',(p.is_open?'🟢 ':'🔴 ')+p.name);add(card,'p',p.d.toFixed(1)+' كم');
-      const row=add(card,'div');
-      const go=add(row,'a','الاتجاهات');go.target='_blank';go.rel='noopener';
-      go.href='https://www.google.com/maps/dir/?api=1&destination='+p.lat+','+p.lng;
-      if(p.phone)add(row,'a','اتصال').href='tel:'+p.phone;
+      const now=p.is_open?'مفتوحة الآن':'مغلقة الآن';
+      item($('list'),(p.is_open?'🟢 ':'🔴 ')+p.name,[p.d.toFixed(1)+' كم'],{name:p.name,info:now,phone:p.phone,pid:p.id,
+        map:'https://www.google.com/maps/dir/?api=1&destination='+p.lat+','+p.lng});
     }
   },()=>{$('state').textContent='اسمح للتطبيق بالوصول إلى موقعك ثم اضغط تحديث.'},{enableHighAccuracy:true,timeout:15000});
 }
@@ -191,6 +247,7 @@ async function loadMine(){
   if(error){$('phmsg').textContent='تعذر التحميل: '+error.message;return}
   mine=data;place=data?{lat:data.lat,lng:data.lng}:null;
   $('phname').value=data?data.name:'';$('phtel').value=data?data.phone||'':'';$('open').checked=!!data&&data.is_open;
+  loadInbox();
   const today=new Date().toISOString().slice(0,10);
   $('phstate').textContent=!data?'سجّل صيدليتك. ستظهر للناس بعد الموافقة.':!data.approved?'طلبك في انتظار الموافقة.':data.paid_until&&data.paid_until>=today?'اشتراكك صالح إلى '+data.paid_until+'. للتجديد ارفع وصلًا جديدًا ثم اضغط حفظ.':'انتهى اشتراكك. ادفع 200 دج وارفع الوصل الجديد ثم اضغط حفظ.';
 }
@@ -254,7 +311,8 @@ db.auth.onAuthStateChange((ev,s)=>{
     $('choose').hidden=$('form').hidden=true;$('msg').textContent='';
     const ph=(s.user.user_metadata.role||role)==='pharmacist';
     $('phbtn').hidden=true;
-    $('duty').hidden=$('reload').hidden=$('state').hidden=$('list').hidden=ph;
+    view(false);
+    VIEW.forEach(i=>$(i).hidden=ph);
     $('ph').hidden=!ph;
     if(!inside)setTimeout(ph?loadMine:load,0);
   }else{
