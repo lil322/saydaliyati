@@ -122,12 +122,13 @@ async function loadDuty(){
   const {data,error}=await db.from('duty').select('*').in('day',[yesterday,today]).order('id');
   box.textContent='';
   if(error){add(box,'p','تعذر تحميل المناوبة: '+error.message);return}
-  const list=data.filter(d=>d.night?(d.day===today&&m>=1140)||(d.day===yesterday&&m<480):d.day===today&&dayOpen);
-  add(box,'h1','المناوبة الآن (باتنة)');
-  if(!list.length)add(box,'p','لا توجد مناوبة مسجلة لهذا الوقت.');
+  data.forEach(d=>d.open=d.night?(d.day===today&&m>=1140)||(d.day===yesterday&&m<480):d.day===today&&dayOpen);
+  const list=data.filter(d=>d.day===today||d.open).sort((a,b)=>b.open-a.open);
+  add(box,'h1','مناوبة اليوم (باتنة)');
+  if(!list.length)add(box,'p','لا توجد مناوبة مسجلة لهذا اليوم.');
   for(const d of list){
     const card=add(box,'article');card.className='card';
-    add(card,'h2',d.name+(d.night?' (ليلية)':''));add(card,'p',d.sector+': '+d.address);
+    add(card,'h2',(d.open?'🟢 ':'🔴 ')+d.name+(d.night?' (ليلية)':''));add(card,'p',d.open?'مفتوحة الآن':'مغلقة الآن');add(card,'p',d.sector+': '+d.address);
     const row=add(card,'div');
     const go=add(row,'a','الاتجاهات');go.target='_blank';go.rel='noopener';
     go.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent('صيدلية '+d.name+' '+d.address+' باتنة');
@@ -141,15 +142,15 @@ function load(){
   if(!navigator.geolocation){$('state').textContent='متصفحك لا يدعم تحديد الموقع.';return}
   navigator.geolocation.getCurrentPosition(async pos=>{
     const {latitude:la,longitude:lo}=pos.coords;
-    const {data,error}=await db.from('pharmacies').select('name,phone,lat,lng').eq('approved',true).eq('is_open',true);
+    const {data,error}=await db.from('pharmacies').select('name,phone,lat,lng,is_open').eq('approved',true);
     if(error){$('state').textContent='تعذر تحميل الصيدليات: '+error.message;return}
     $('list').textContent='';
     data.forEach(p=>p.d=km(la,lo,p.lat,p.lng));
     data.sort((a,b)=>a.d-b.d);
-    $('state').textContent=data.length?'الأقرب إليك أولًا':'لا توجد صيدلية مفتوحة مسجلة حاليًا.';
+    $('state').textContent=data.length?'الأقرب إليك أولًا':'لا توجد صيدلية مسجلة حاليًا.';
     for(const p of data){
       const card=add($('list'),'article');card.className='card';
-      add(card,'h2',p.name);add(card,'p',p.d.toFixed(1)+' كم');
+      add(card,'h2',(p.is_open?'🟢 ':'🔴 ')+p.name);add(card,'p',p.d.toFixed(1)+' كم');
       const row=add(card,'div');
       const go=add(row,'a','الاتجاهات');go.target='_blank';go.rel='noopener';
       go.href='https://www.google.com/maps/dir/?api=1&destination='+p.lat+','+p.lng;
